@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2ch風 GitHub完結チャット</title>
+<style>
+  body {
+    background-color: #EFEFEF;
+    color: #000000;
+    font-family: "MS PGothic", "IPAMonaPGothic", "Hiragino Kaku Gothic ProN", sans-serif;
+    margin: 0;
+    padding: 10px;
+    font-size: 14px;
+  }
+  .container {
+    max-width: 700px;
+    margin: 0 auto;
+    background-color: #F6F6F6;
+    border: 1px solid #CCCCCC;
+    padding: 15px;
+  }
+  h1 {
+    color: #FF0000;
+    font-size: 18px;
+    margin-top: 0;
+    border-bottom: 1px solid #CCCCCC;
+    padding-bottom: 5px;
+  }
+  .notice {
+    font-size: 12px;
+    color: #333;
+    background: #E2E2E2;
+    padding: 8px;
+    margin-bottom: 15px;
+    border: 1px inset #FFF;
+  }
+  #chat-box {
+    height: 400px;
+    overflow-y: scroll;
+    background-color: #EFEFEF;
+    border: 1px inset #999;
+    padding: 10px;
+    margin-bottom: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .msg-wrapper {
+    max-width: 75%;
+    padding: 8px 10px;
+    border: 1px solid #999;
+    background-color: #FFFFFF;
+    word-wrap: break-word;
+  }
+  .msg-mine {
+    align-self: flex-end;
+    background-color: #E8F5E9;
+    border-color: #81C784;
+  }
+  .msg-other {
+    align-self: flex-start;
+    background-color: #FFFFFF;
+  }
+  .msg-header {
+    font-size: 12px;
+    margin-bottom: 4px;
+    color: #555;
+  }
+  .msg-name {
+    color: #008000;
+    font-weight: bold;
+  }
+  .msg-body {
+    font-size: 14px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+  }
+  .delete-btn {
+    color: #0000FF;
+    text-decoration: underline;
+    cursor: pointer;
+    font-size: 11px;
+    margin-left: 8px;
+    background: none;
+    border: none;
+    padding: 0;
+  }
+  .delete-btn:hover {
+    color: #FF0000;
+  }
+  .form-group {
+    margin-bottom: 8px;
+  }
+  input[type="text"], input[type="email"], input[type="password"], textarea {
+    border: 1px solid #7F9DB9;
+    padding: 4px;
+    font-family: inherit;
+    font-size: 14px;
+  }
+  input[type="text"], input[type="email"], input[type="password"] {
+    width: 240px;
+  }
+  textarea {
+    width: 100%;
+    height: 70px;
+    box-sizing: border-box;
+  }
+  button.submit-btn {
+    background-color: #E0E0E0;
+    border: 2px outset #FFFFFF;
+    padding: 4px 15px;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  button.submit-btn:active {
+    border-style: inset;
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h1>【雑談】友達専用スレッド ★1</h1>
+  <div class="notice">
+    ※名前・メールアドレス（必須）・合言葉（トークン）を入力して書き込んでください。<br>
+    ※最初は「合言葉」を入れるまで読み込みエラーが出ますが、入力して送信すれば直ります。
+  </div>
+
+  <div id="chat-box">読み込み中...</div>
+
+  <div class="form-group">
+    名前：<input type="text" id="username" placeholder="名無しさん" value="名無しさん">
+  </div>
+  <div class="form-group">
+    E-mail（必須）：<input type="email" id="useremail" placeholder="example@gmail.com" required>
+  </div>
+  <div class="form-group">
+    合言葉（Token）：<input type="password" id="token-input" placeholder="ghp_...">
+  </div>
+  <div class="form-group">
+    <textarea id="message-input" placeholder="ここにメッセージを入力..."></textarea>
+  </div>
+  <button class="submit-btn" id="send-btn">書き込む</button>
+</div>
+<script>
+  // ==========================================
+  // ★ ここだけ自分のGitHub情報に書き換えてください ★
+  // ==========================================
+  const GITHUB_OWNER = "makasetoke-11";
+  const GITHUB_REPO  = "classroom-Chat";
+  const ISSUE_NUMBER = 1;
+
+  const API_BASE = "https://github.com";
+
+  const chatBox = document.getElementById('chat-box');
+  const usernameInput = document.getElementById('username');
+  const useremailInput = document.getElementById('useremail');
+  const tokenInput = document.getElementById('token-input');
+  const messageInput = document.getElementById('message-input');
+  const sendBtn = document.getElementById('send-btn');
+
+  let myClientId = localStorage.getItem('gh_chat_client_id');
+  if (!myClientId) {
+    myClientId = 'id_' + Math.random().toString(36).substring(2, 12);
+    localStorage.setItem('gh_chat_client_id', myClientId);
+  }
+
+  if (localStorage.getItem('gh_chat_name')) usernameInput.value = localStorage.getItem('gh_chat_name');
+  if (localStorage.getItem('gh_chat_email')) useremailInput.value = localStorage.getItem('gh_chat_email');
+  if (localStorage.getItem('gh_chat_token')) tokenInput.value = localStorage.getItem('gh_chat_token');
+
+  function formatDateTime(isoString) {
+    const d = new Date(isoString);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${yyyy}/${mm}/${dd} ${hh}:${min}:${ss}`;
+  }
+
+  function escapeHTML(str) {
+    return str.replace(/[&<>'"]/g, tag => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+    }[tag]));
+  }
+
+  async function loadMessages() {
+    const token = tokenInput.value.trim();
+    const headers = { 'Accept': 'application/vnd.github.v3+json' };
+    if (token) headers['Authorization'] = `token ${token}`;
+
+    try {
+      const url = `${API_BASE}/repos/${GITHUB_OWNER}/${GITHUB_REPO}/issues/${ISSUE_NUMBER}/comments?per_page=100&_=${Date.now()}`;
+      const res = await fetch(url, { headers });
+      if (!res.ok) throw new Error(`取得エラー (${res.status})`);
+      const comments = await res.json();
+
+      chatBox.innerHTML = '';
+      if (comments.length === 0) {
+        chatBox.innerHTML = '<div style="color:#666;">まだ書き込みがありません。</div>';
+        return;
+      }
+
+      comments.forEach((comment, idx) => {
+        let parsed;
+        try {
+          parsed = JSON.parse(comment.body);
+        } catch {
+          parsed = { clientId: 'unknown', name: comment.user.login, text: comment.body };
+        }
+
+        const isMine = parsed.clientId === myClientId;
+        const wrapper = document.createElement('div');
+        wrapper.className = `msg-wrapper ${isMine ? 'msg-mine' : 'msg-other'}`;
+
+        const header = document.createElement('div');
+        header.className = 'msg-header';
+        const timeStr = formatDateTime(comment.created_at);
+        header.innerHTML = `${idx + 1} ：<span class="msg-name">${escapeHTML(parsed.name)}</span> ：${timeStr}`;
+
+        if (isMine) {
+          const delBtn = document.createElement('button');
+          delBtn.className = 'delete-btn';
+          delBtn.textContent = '[取り消し]';
+          delBtn.onclick = () => deleteMessage(comment.id);
+          header.appendChild(delBtn);
+        }
+
+        const body = document.createElement('div');
+        body.className = 'msg-body';
+        body.textContent = parsed.text;
+
+        wrapper.appendChild(header);
+        wrapper.appendChild(body);
+        chatBox.appendChild(wrapper);
+      });
+
+      chatBox.scrollTop = chatBox.scrollHeight;
+    } catch (err) {
+      chatBox.innerHTML = `<div style="color:red;">読み込み待機中（または設定エラー）: ${err.message}<br>※下の「合言葉（Token）」にステップ3で作ったキーを入れてみてください。</div>`;
+    }
+  }
+
+  sendBtn.addEventListener('click', async () => {
+    const name = usernameInput.value.trim() || '名無しさん';
+    const email = useremailInput.value.trim();
+    const token = tokenInput.value.trim();
+    const text = messageInput.value.trim();
+
+    if (!email || !email.includes('@')) {
+      alert('メールアドレスを正しく入力してください（必須）');
+      return;
+    }
+    if (!token) {
+      alert('合言葉（GitHub Token）を入力してください');
+      return;
+    }
+    if (!text) {
+      alert('メッセージを入力してください');
+      return;
+    }
+
+    localStorage.setItem('gh_chat_name', name);
+    localStorage.setItem('gh_chat_email', email);
+    localStorage.setItem('gh_chat_token', token);
+
+    const payload = JSON.stringify({
+      clientId: myClientId,
+      name: name,
+      email: email,
+      text: text
+    });
+
+    sendBtn.disabled = true;
+    try {
+      const url = `${API_BASE}/repos/${GITHUB_OWNER}/${GITHUB_REPO}/issues/${ISSUE_NUMBER}/comments`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Authorization': `token ${token}`,
+          'Accept': 'application/vnd.github.v3+json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ body: payload })
+      });
+
+      if (!res.ok) throw new Error(`送信エラー (${res.status})`);
+      messageInput.value = '';
+      await loadMessages();
+    } catch (err) {
+      alert('送信に失敗しました: ' + err.message);
+    } finally {
+      sendBtn.disabled = false;
+    }
+  });
+
+  async function deleteMessage(commentId) {
+    if (!confirm('この書き込みを取り消しますか？')) return;
+    const token = tokenInput.value.trim();
+    try {
+      const url = `${API_BASE}/repos/${GITHUB_OWNER}/${GITHUB_REPO}/issues/comments/${commentId}`;
+      const res = await fetch(url, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `token ${token}`,
+          'Accept': 'application/vnd.github.v3+json'
+        }
+      });
+      if (!res.ok) throw new Error(`削除エラー (${res.status})`);
+      await loadMessages();
+    } catch (err) {
+      alert('取り消しに失敗しました: ' + err.message);
+    }
+  }
+
+  tokenInput.addEventListener('change', loadMessages);
+  loadMessages();
+  setInterval(loadMessages, 5000);
+</script>
+</body>
+</html>
